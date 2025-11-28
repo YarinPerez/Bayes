@@ -1,0 +1,160 @@
+"""Report generation module for analysis results."""
+
+from datetime import datetime
+from pathlib import Path
+
+
+def format_float(value, decimals=4):
+    """Format a float value consistently."""
+    return f"{value:.{decimals}f}"
+
+
+def format_table(headers, rows):
+    """Generate markdown table from headers and rows."""
+    table = "| " + " | ".join(headers) + " |\n|" + "|".join(["---"] * len(headers)) + "|\n"
+    return table + "".join("| " + " | ".join(str(c) for c in row) + " |\n" for row in rows)
+
+
+def generate_header():
+    """Generate report header with timestamp."""
+    timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    return f"""# Naive Bayes Implementation Analysis Report
+
+**Generated**: {timestamp}
+
+## Executive Summary
+
+This report compares NumPy (custom) and scikit-learn (production) implementations
+of Gaussian Naive Bayes on the Iris dataset, analyzing accuracy, error metrics,
+and runtime performance.
+
+"""
+
+
+def generate_dataset_section(results):
+    """Generate dataset information section."""
+    X_train = results['X_train']
+    X_test = results['X_test']
+    y_train = results['y_train']
+    y_test = results['y_test']
+
+    return f"""## 1. Dataset Information
+
+| Metric | Value |
+|--------|-------|
+| Dataset | Iris |
+| Total Samples | {len(X_train) + len(X_test)} |
+| Training Samples | {len(X_train)} |
+| Test Samples | {len(X_test)} |
+| Number of Features | {X_train.shape[1]} |
+| Number of Classes | 3 |
+
+"""
+
+
+def generate_accuracy_section(results):
+    """Generate accuracy metrics section."""
+    m_np, m_sk = results['metrics_numpy'], results['metrics_sklearn']
+    rows = [['Overall Accuracy', format_float(m_np['accuracy']), format_float(m_sk['accuracy'])]]
+    for i in range(3):
+        rows.append([f'Class {i} Precision', format_float(m_np['precision'][i]), format_float(m_sk['precision'][i])])
+    for i in range(3):
+        rows.append([f'Class {i} Recall', format_float(m_np['recall'][i]), format_float(m_sk['recall'][i])])
+    for i in range(3):
+        rows.append([f'Class {i} F1-Score', format_float(m_np['f1'][i]), format_float(m_sk['f1'][i])])
+    return f"## 2. Accuracy Metrics\n\n{format_table(['Metric', 'NumPy', 'scikit-learn'], rows)}\n**Agreement**: {results['agreement']:.1f}%\n\n"
+
+
+def generate_error_section(results):
+    """Generate error metrics section."""
+    m_np, m_sk = results['metrics_numpy'], results['metrics_sklearn']
+    rows = [
+        ['MSE (Avg Error²)', format_float(m_np['mse']), format_float(m_sk['mse'])],
+        ['RMSE', format_float(m_np['rmse']), format_float(m_sk['rmse'])],
+        ['MAE', format_float(m_np['mae']), format_float(m_sk['mae'])],
+        ['Misclassifications', m_np['n_misclassified'], m_sk['n_misclassified']],
+        ['Correct Predictions', m_np['n_correct'], m_sk['n_correct']],
+    ]
+    return f"## 3. Error Analysis\n\n{format_table(['Metric', 'NumPy', 'scikit-learn'], rows)}\n"
+
+
+def generate_runtime_section(benchmarks):
+    """Generate runtime performance section."""
+    b = benchmarks['numpy']
+    s = benchmarks['sklearn']
+    sp = benchmarks['speedup']['total']
+    rows = [
+        ['Training (mean±std)', f"{b['train']['mean']:.2f}±{b['train']['std']:.2f} ms",
+         f"{s['train']['mean']:.2f}±{s['train']['std']:.2f} ms"],
+        ['Inference (mean±std)', f"{b['inference']['mean']:.2f}±{b['inference']['std']:.2f} ms",
+         f"{s['inference']['mean']:.2f}±{s['inference']['std']:.2f} ms"],
+        ['Total (mean±std)', f"{b['total']['mean']:.2f}±{b['total']['std']:.2f} ms",
+         f"{s['total']['mean']:.2f}±{s['total']['std']:.2f} ms"],
+    ]
+    if sp > 1:
+        conclusion = f"**Conclusion**: scikit-learn is **{sp:.2f}x faster**."
+    else:
+        conclusion = f"**Conclusion**: scikit-learn is **{1/sp:.2f}x faster**."
+    return f"## 4. Runtime Performance\n\n{format_table(['Phase', 'NumPy', 'scikit-learn'], rows)}\n{conclusion}\n\n"
+
+
+def generate_visual_section():
+    """Generate visualization section."""
+    return """## 5. Visual Analysis
+
+**PCA** (unsupervised variance): `output/plots/pca_numpy.png`, `output/plots/pca_sklearn.png`
+**LDA** (supervised separation): `output/plots/lda_numpy.png`, `output/plots/lda_sklearn.png`
+
+Symbols: o = correct, x = misclassified; Colors = true classes
+
+"""
+
+
+def generate_conclusion_section(results):
+    """Generate conclusions section."""
+    m_np, m_sk = results['metrics_numpy'], results['metrics_sklearn']
+    acc_diff = abs(m_np['accuracy'] - m_sk['accuracy'])
+    same_accuracy = "identical" if acc_diff < 0.0001 else f"differ by {acc_diff:.4f}"
+    return f"""## 6. Conclusions
+
+1. **Accuracy**: {same_accuracy} on test set
+2. **Agreement**: {results['agreement']:.1f}% of predictions match
+3. **Trade-offs**: NumPy=educational, scikit-learn=production-optimized
+4. **Recommendation**: scikit-learn for production; NumPy for learning
+
+---
+*Generated by Naive Bayes Analysis Tool*
+"""
+
+
+def generate_report(results, benchmarks, output_path='docs/analysis_report.md'):
+    """
+    Generate complete analysis report.
+
+    Args:
+        results: Dictionary from comparison.run_comparison()
+        benchmarks: Dictionary from benchmarker.run_benchmarks()
+        output_path: Path to save the report
+
+    Returns:
+        Path to generated report
+    """
+    print("\nGenerating report...")
+
+    report = ""
+    report += generate_header()
+    report += generate_dataset_section(results)
+    report += generate_accuracy_section(results)
+    report += generate_error_section(results)
+    report += generate_runtime_section(benchmarks)
+    report += generate_visual_section()
+    report += generate_conclusion_section(results)
+
+    # Write to file
+    output_path = Path(output_path)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text(report, encoding='utf-8')
+
+    print(f"  [OK] Report saved to {output_path}")
+
+    return str(output_path)
