@@ -28,9 +28,9 @@ wheels/
 uv.lock
 
 # Output
-output/plots/
-*.png
-*.jpg
+# output/plots/
+# *.png
+# *.jpg
 
 # IDE
 .vscode/
